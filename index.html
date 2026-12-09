@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReponeLentes · Simulador de reposición de inventario</title>
+<style>
+  :root { --ink:#16242f; --muted:#5d6b76; --line:#d9e0e5; --bg:#f4f7f8; --brand:#0b6e75; --ok:#1f7a4d; --warn:#b26a00; --bad:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:1080px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { margin:0 0 4px; font-size:1.6rem; }
+  p.sub { margin:0 0 20px; color:var(--muted); }
+  section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  h2 { margin:0 0 12px; font-size:1.05rem; }
+  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+  label { font-size:.8rem; color:var(--muted); display:flex; flex-direction:column; gap:4px; }
+  input { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; width:100%; }
+  .param input { width:110px; }
+  button { font:inherit; padding:8px 14px; border-radius:6px; border:1px solid var(--brand); background:#fff; color:var(--brand); cursor:pointer; }
+  button.primary { background:var(--brand); color:#fff; }
+  button.x { border-color:var(--line); color:var(--muted); padding:4px 9px; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:.9rem; }
+  th, td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  tr.invalid td { background:#fdecea; }
+  tr.invalid input { border-color:var(--bad); }
+  .tag { display:inline-block; padding:2px 8px; border-radius:99px; font-size:.75rem; font-weight:600; color:#fff; }
+  .tag.ok { background:var(--ok); } .tag.pedir { background:var(--warn); } .tag.critico { background:var(--bad); } .tag.inv { background:#7a8791; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:12px; }
+  .kpi { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .kpi b { display:block; font-size:1.4rem; } .kpi span { font-size:.78rem; color:var(--muted); }
+  #msg { margin:10px 0 0; font-size:.9rem; } #msg.err { color:var(--bad); } #msg.good { color:var(--ok); }
+  .hint { font-size:.8rem; color:var(--muted); margin:8px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ReponeLentes</h1>
+  <p class="sub">Simulador de reposición de inventario de lentes por sede. Datos ficticios.</p>
+
+  <section>
+    <h2>1. Parámetros</h2>
+    <div class="row">
+      <label class="param">Días de seguridad <input id="seg" type="number" min="0" value="3"></label>
+      <label class="param">Cobertura objetivo (días) <input id="cob" type="number" min="1" value="15"></label>
+    </div>
+    <p class="hint">Punto de reorden = venta diaria × (lead time + días de seguridad). Stock objetivo = venta diaria × (lead time + seguridad + cobertura).</p>
+  </section>
+
+  <section>
+    <h2>2. Inventario</h2>
+    <div class="row" style="margin-bottom:12px">
+      <button id="btnEjemplo">Cargar datos de ejemplo</button>
+      <label>Cargar CSV (sku,sede,stock,venta_diaria,lead_time) <input id="file" type="file" accept=".csv,text/csv"></label>
+      <button id="btnAdd">+ Agregar fila</button>
+      <button id="btnClear">Limpiar</button>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>SKU</th><th>Sede</th><th>Stock actual</th><th>Venta diaria</th><th>Lead time (días)</th><th></th></tr></thead>
+        <tbody id="inBody"></tbody>
+      </table>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="primary" id="btnCalc">Calcular reposición</button></div>
+    <p id="msg"></p>
+  </section>
+
+  <section id="resSec" hidden>
+    <h2>3. Resultado</h2>
+    <div class="kpis" id="kpis"></div>
+    <div class="row" style="margin-bottom:10px">
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="soloPedir" style="width:auto"> Mostrar solo los que requieren pedido</label>
+      <button id="btnExport">Exportar pedido (CSV)</button>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>SKU</th><th>Sede</th><th class="num">Stock</th><th class="num">Cobertura (días)</th><th class="num">Punto de reorden</th><th class="num">Cantidad a pedir</th><th>Estado</th></tr></thead>
+        <tbody id="outBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const EJEMPLO = `sku,sede,stock,venta_diaria,lead_time
+CR39 Blanco 1.56,Lima Centro,120,15,5
+Policarbonato AR 1.59,Lima Centro,40,12,7
+Blue Cut 1.56,Arequipa,300,10,6
+Fotocromatico 1.56,Trujillo,25,8,10
+Alto Indice 1.67,Cusco,60,3,12
+Progresivo Digital,Piura,18,4,9`;
+
+let filas = [];
+let resultados = [];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/*CALC-START*/
+function num(v) { return (v === '' || v === null || v === undefined || String(v).trim() === '') ? NaN : Number(v); }
+function calcRow(r, seg, cob) {
+  const stock = num(r.stock), venta = num(r.venta), lead = num(r.lead);
+  const errores = [];
+  if (!String(r.sku || '').trim()) errores.push('SKU vacío');
+  if (!(stock >= 0)) errores.push('stock inválido');
+  if (!(venta > 0)) errores.push('venta diaria debe ser > 0');
+  if (!(lead >= 0)) errores.push('lead time inválido');
+  if (errores.length) return { valido: false, error: errores.join(', ') };
+  const rop = venta * (lead + seg);
+  const objetivo = venta * (lead + seg + cob);
+  const pedir = stock <= rop ? Math.ceil(objetivo - stock) : 0;
+  const estado = stock < venta * lead ? 'Crítico' : (stock <= rop ? 'Pedir' : 'OK');
+  return { valido: true, cobertura: stock / venta, rop, pedir, estado };
+}
+/*CALC-END*/
+
+function parseCSV(txt) {
+  const lineas = txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (lineas.length < 2) return [];
+  const sep = lineas[0].includes(';') ? ';' : ',';
+  return lineas.slice(1).map(l => {
+    const c = l.split(sep).map(x => x.trim());
+    return { sku: c[0] || '', sede: c[1] || '', stock: c[2] ?? '', venta: c[3] ?? '', lead: c[4] ?? '' };
+  });
+}
+
+function renderEntrada() {
+  $('inBody').innerHTML = filas.map((f, i) => `
+    <tr data-i="${i}">
+      <td><input data-k="sku" value="${esc(f.sku)}" aria-label="SKU"></td>
+      <td><input data-k="sede" value="${esc(f.sede)}" aria-label="Sede"></td>
+      <td><input data-k="stock" type="number" value="${esc(f.stock)}" aria-label="Stock"></td>
+      <td><input data-k="venta" type="number" value="${esc(f.venta)}" aria-label="Venta diaria"></td>
+      <td><input data-k="lead" type="number" value="${esc(f.lead)}" aria-label="Lead time"></td>
+      <td><button class="x" data-del="${i}" title="Eliminar fila">×</button></td>
+    </tr>`).join('');
+}
+
+function mensaje(t, tipo) { $('msg').textContent = t; $('msg').className = tipo || ''; }
+
+function calcular() {
+  const seg = num($('seg').value), cob = num($('cob').value);
+  if (!filas.length) { $('resSec').hidden = true; return mensaje('No hay datos. Carga el ejemplo, un CSV o agrega filas.', 'err'); }
+  if (!(seg >= 0) || !(cob > 0)) { $('resSec').hidden = true; return mensaje('Revisa los parámetros: seguridad ≥ 0 y cobertura > 0.', 'err'); }
+  resultados = filas.map(f => ({ ...f, ...calcRow(f, seg, cob) }));
+  [...$('inBody').rows].forEach((tr, i) => tr.classList.toggle('invalid', !resultados[i].valido));
+  const inv = resultados.filter(r => !r.valido).length;
+  mensaje(inv ? `${inv} fila(s) con datos inválidos, excluidas del cálculo (resaltadas en rojo).` : 'Cálculo completado.', inv ? 'err' : 'good');
+  renderResultado();
+}
+
+function renderResultado() {
+  const ok = resultados.filter(r => r.valido);
+  const aPedir = ok.filter(r => r.pedir > 0);
+  $('kpis').innerHTML = [
+    [ok.length, 'SKU evaluados'],
+    [aPedir.length, 'Requieren pedido'],
+    [ok.filter(r => r.estado === 'Crítico').length, 'En estado crítico'],
+    [aPedir.reduce((s, r) => s + r.pedir, 0).toLocaleString('es-PE'), 'Unidades a pedir']
+  ].map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join('');
+  const lista = $('soloPedir').checked ? aPedir : resultados;
+  $('outBody').innerHTML = lista.map(r => r.valido ? `
+    <tr><td>${esc(r.sku)}</td><td>${esc(r.sede)}</td><td class="num">${Number(r.stock)}</td>
+    <td class="num">${r.cobertura.toFixed(1)}</td><td class="num">${Math.ceil(r.rop)}</td><td class="num"><b>${r.pedir}</b></td>
+    <td><span class="tag ${r.estado === 'OK' ? 'ok' : r.estado === 'Pedir' ? 'pedir' : 'critico'}">${r.estado}</span></td></tr>` : `
+    <tr class="invalid"><td>${esc(r.sku) || '(sin SKU)'}</td><td>${esc(r.sede)}</td><td colspan="4">${esc(r.error)}</td>
+    <td><span class="tag inv">Inválido</span></td></tr>`).join('') || '<tr><td colspan="7">Ningún SKU requiere pedido.</td></tr>';
+  $('resSec').hidden = false;
+}
+
+function exportar() {
+  const aPedir = resultados.filter(r => r.valido && r.pedir > 0);
+  if (!aPedir.length) return mensaje('No hay SKU con pedido para exportar.', 'err');
+  const csv = ['sku,sede,stock_actual,punto_reorden,cantidad_a_pedir,estado']
+    .concat(aPedir.map(r => [r.sku, r.sede, r.stock, Math.ceil(r.rop), r.pedir, r.estado].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')))
+    .join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'pedido_reposicion.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  mensaje(`Pedido exportado: ${aPedir.length} SKU.`, 'good');
+}
+
+if (typeof document !== 'undefined') {
+  $('btnEjemplo').onclick = () => { filas = parseCSV(EJEMPLO); renderEntrada(); $('resSec').hidden = true; mensaje('Datos de ejemplo cargados.', 'good'); };
+  $('btnAdd').onclick = () => { filas.push({ sku: '', sede: '', stock: '', venta: '', lead: '' }); renderEntrada(); };
+  $('btnClear').onclick = () => { filas = []; resultados = []; renderEntrada(); $('resSec').hidden = true; mensaje(''); };
+  $('btnCalc').onclick = calcular;
+  $('btnExport').onclick = exportar;
+  $('soloPedir').onchange = renderResultado;
+  $('file').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => { filas = parseCSV(String(rd.result)); renderEntrada(); $('resSec').hidden = true;
+      mensaje(filas.length ? `${filas.length} fila(s) cargadas desde ${f.name}.` : 'El archivo no tiene filas de datos.', filas.length ? 'good' : 'err'); };
+    rd.readAsText(f);
+  };
+  $('inBody').addEventListener('input', e => { const tr = e.target.closest('tr'); if (tr && e.target.dataset.k) filas[tr.dataset.i][e.target.dataset.k] = e.target.value; });
+  $('inBody').addEventListener('click', e => { if (e.target.dataset.del !== undefined) { filas.splice(Number(e.target.dataset.del), 1); renderEntrada(); } });
+}
+</script>
+</body>
+</html>
