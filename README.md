@@ -16,6 +16,11 @@ No requiere instalación ni dependencias.
 
 Para publicar: importa el repositorio en Vercel (proyecto estático, sin configuración) o activa GitHub Pages sobre la rama principal.
 
+## Tabla de resultados
+
+- Los SKU se muestran en este orden: **Crítico**, **Pedir**, **OK**. Las filas inválidas aparecen al final.
+- **Días hasta quiebre** muestra el stock actual dividido entre la venta diaria, redondeado hacia abajo. Por ejemplo, 25 unidades con una venta diaria de 8 equivalen a 3 días completos.
+
 ## Formato del CSV
 
 ```

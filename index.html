@@ -77,7 +77,7 @@
     </div>
     <div class="scroll">
       <table>
-        <thead><tr><th>SKU</th><th>Sede</th><th class="num">Stock</th><th class="num">Cobertura (días)</th><th class="num">Punto de reorden</th><th class="num">Cantidad a pedir</th><th>Estado</th></tr></thead>
+        <thead><tr><th>SKU</th><th>Sede</th><th class="num">Stock</th><th class="num">Cobertura (días)</th><th class="num">Días hasta quiebre</th><th class="num">Punto de reorden</th><th class="num">Cantidad a pedir</th><th>Estado</th></tr></thead>
         <tbody id="outBody"></tbody>
       </table>
     </div>
@@ -160,13 +160,15 @@ function renderResultado() {
     [ok.filter(r => r.estado === 'Crítico').length, 'En estado crítico'],
     [aPedir.reduce((s, r) => s + r.pedir, 0).toLocaleString('es-PE'), 'Unidades a pedir']
   ].map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join('');
-  const lista = $('soloPedir').checked ? aPedir : resultados;
+  const prioridad = { 'Crítico': 0, Pedir: 1, OK: 2 };
+  const lista = [...($('soloPedir').checked ? aPedir : resultados)];
+  lista.sort((a, b) => (prioridad[a.estado] ?? 3) - (prioridad[b.estado] ?? 3));
   $('outBody').innerHTML = lista.map(r => r.valido ? `
     <tr><td>${esc(r.sku)}</td><td>${esc(r.sede)}</td><td class="num">${Number(r.stock)}</td>
-    <td class="num">${r.cobertura.toFixed(1)}</td><td class="num">${Math.ceil(r.rop)}</td><td class="num"><b>${r.pedir}</b></td>
+    <td class="num">${r.cobertura.toFixed(1)}</td><td class="num">${Math.floor(r.cobertura)}</td><td class="num">${Math.ceil(r.rop)}</td><td class="num"><b>${r.pedir}</b></td>
     <td><span class="tag ${r.estado === 'OK' ? 'ok' : r.estado === 'Pedir' ? 'pedir' : 'critico'}">${r.estado}</span></td></tr>` : `
-    <tr class="invalid"><td>${esc(r.sku) || '(sin SKU)'}</td><td>${esc(r.sede)}</td><td colspan="4">${esc(r.error)}</td>
-    <td><span class="tag inv">Inválido</span></td></tr>`).join('') || '<tr><td colspan="7">Ningún SKU requiere pedido.</td></tr>';
+    <tr class="invalid"><td>${esc(r.sku) || '(sin SKU)'}</td><td>${esc(r.sede)}</td><td colspan="5">${esc(r.error)}</td>
+    <td><span class="tag inv">Inválido</span></td></tr>`).join('') || '<tr><td colspan="8">Ningún SKU requiere pedido.</td></tr>';
   $('resSec').hidden = false;
 }
 
